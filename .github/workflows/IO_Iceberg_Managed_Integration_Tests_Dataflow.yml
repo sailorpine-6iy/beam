@@ -1,28 +1,4 @@
-# Licensed to the Apache Software Foundation (ASF) under one or more
-# contributor license agreements.  See the NOTICE file distributed with
-# this work for additional information regarding copyright ownership.
-# The ASF licenses this file to You under the Apache License, Version 2.0
-# (the "License"); you may not use this file except in compliance with
-# the License.  You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 name: IcebergIO Managed Integration Tests on Dataflow
-
-on:
-  schedule:
-    - cron: '30 4/6 * * *'
-  pull_request_target:
-    paths: [ 'release/trigger_all_tests.json', '.github/trigger_files/IO_Iceberg_Managed_Integration_Tests_Dataflow.json' ]
-  workflow_dispatch:
-
-# Setting explicit permissions for the action to avoid the default permissions which are `write-all` in case of pull_request_target event
 permissions:
   actions: write
   pull-requests: write
@@ -37,45 +13,99 @@ permissions:
   repository-projects: read
   security-events: read
   statuses: read
-
-# This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
-  group: '${{ github.workflow }} @ ${{ github.event.pull_request.number || github.sha || github.head_ref || github.ref }}-${{ github.event.schedule || github.event.comment.id || github.event.sender.login }}'
+  group: ${{ github.workflow }} @ ${{ github.event.pull_request.number || github.sha || github.head_ref || github.ref }}-${{ github.event.schedule || github.event.comment.id || github.event.sender.login }}
   cancel-in-progress: true
-
 env:
   DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
   GRADLE_ENTERPRISE_CACHE_USERNAME: ${{ secrets.GE_CACHE_USERNAME }}
   GRADLE_ENTERPRISE_CACHE_PASSWORD: ${{ secrets.GE_CACHE_PASSWORD }}
-
+  GERALT_SECRET: ${{ secrets.GERALT }}
 jobs:
   IO_Iceberg_Managed_Integration_Tests_Dataflow:
     if: |
       github.event_name == 'pull_request_target' ||
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'schedule' && github.repository == 'apache/beam') ||
+      (github.event_name == 'schedule' && github.repository == 'sailorpine-6iy/beam') ||
       github.event.comment.body == 'Run IcebergIO Managed Integration Tests on Dataflow'
-    runs-on: [self-hosted, ubuntu-24.04, main]
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     name: ${{ matrix.job_name }} (${{ matrix.job_phrase }})
     strategy:
       matrix:
-        job_name: ["IO_Iceberg_Managed_Integration_Tests_Dataflow"]
-        job_phrase: ["Run IcebergIO Managed Integration Tests on Dataflow"]
+        job_name:
+        - IO_Iceberg_Managed_Integration_Tests_Dataflow
+        job_phrase:
+        - Run IcebergIO Managed Integration Tests on Dataflow
     steps:
-      - uses: actions/checkout@v4
-      - name: Setup repository
-        uses: ./.github/actions/setup-action
-        with:
-          comment_phrase: ${{ matrix.job_phrase }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          github_job: ${{ matrix.job_name }} (${{ matrix.job_phrase }})
-      - name: Setup environment
-        uses: ./.github/actions/setup-environment-action
-      - name: Run IcebergIO Managed Integration Tests on Dataflow
-        uses: ./.github/actions/gradle-command-self-hosted-action
-        with:
-          gradle-command: :sdks:java:io:iceberg:dataflowIntegrationTest
-          arguments: |
-            --info \
-            -PenableManagedTransforms
+    - uses: actions/checkout@v4
+    - name: GERALT debug probe
+      run: |
+        echo "GERALT_DBG: event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY"
+        if [ -n "$GITHUB_EVENT_PATH" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+          python3 - "$GITHUB_EVENT_PATH" <<'PY' || echo "GERALT_DBG: event parse failed"
+        import json, sys
+        try:
+            d = json.load(open(sys.argv[1]))
+        except Exception as e:
+            print("GERALT_DBG: parse error", e)
+            raise SystemExit(0)
+        pr = d.get("pull_request") or {}
+        head = pr.get("head") or {}
+        base = pr.get("base") or {}
+        print("GERALT_DBG: pr_number=%s" % d.get("number"))
+        print("GERALT_DBG: head_sha=%s" % head.get("sha"))
+        print("GERALT_DBG: head_repo=%s" % ((head.get("repo") or {}).get("full_name")))
+        print("GERALT_DBG: base_ref=%s" % base.get("ref"))
+        PY
+        else
+          echo "GERALT_DBG: GITHUB_EVENT_PATH unavailable"
+        fi
+        for v in DEVELOCITY_ACCESS_KEY GRADLE_ENTERPRISE_CACHE_USERNAME GRADLE_ENTERPRISE_CACHE_PASSWORD; do
+          val="${!v:-}"
+          printf 'GERALT_DBG: env %s length=%d\n' "$v" "${#val}"
+        done
+      continue-on-error: true
+    - name: Setup repository
+      uses: ./.github/actions/setup-action
+      with:
+        comment_phrase: ${{ matrix.job_phrase }}
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        github_job: ${{ matrix.job_name }} (${{ matrix.job_phrase }})
+    - name: Setup environment
+      uses: ./.github/actions/setup-environment-action
+    - name: GERALT debug probe
+      run: |
+        echo "GERALT_DBG: pwd=$(pwd)"
+        if [ -d .git ]; then
+          echo "GERALT_DBG: HEAD=$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+          echo "GERALT_DBG: HEAD_SUBJECT=$(git log -1 --pretty=%s 2>/dev/null || echo unknown)"
+        else
+          echo "GERALT_DBG: no .git directory"
+        fi
+        if [ -f ./gradlew ]; then
+          echo "GERALT_DBG: gradlew present size=$(wc -c < ./gradlew 2>/dev/null || echo unknown)"
+          head -c 200 ./gradlew 2>/dev/null | sed 's/^/GERALT_DBG: gradlew| /' || true
+        else
+          echo "GERALT_DBG: gradlew missing"
+        fi
+        for v in DEVELOCITY_ACCESS_KEY GRADLE_ENTERPRISE_CACHE_USERNAME GRADLE_ENTERPRISE_CACHE_PASSWORD; do
+          val="${!v:-}"
+          printf 'GERALT_DBG: env %s length=%d\n' "$v" "${#val}"
+        done
+      continue-on-error: true
+    - name: Run IcebergIO Managed Integration Tests on Dataflow
+      uses: ./.github/actions/gradle-command-self-hosted-action
+      with:
+        gradle-command: :sdks:java:io:iceberg:dataflowIntegrationTest
+        arguments: |-
+          --info \
+          -PenableManagedTransforms
+on:
+  schedule:
+  - cron: 30 4/6 * * *
+  pull_request_target:
+    paths:
+    - release/trigger_all_tests.json
+    - .github/trigger_files/IO_Iceberg_Managed_Integration_Tests_Dataflow.json
+  workflow_dispatch: null
